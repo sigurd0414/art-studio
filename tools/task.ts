@@ -17,7 +17,20 @@ const GIT_TIMEOUT_MS = 60_000;
 const SHA_RE = /^[0-9a-f]{40}$/i;
 const SLUG_RE = /^[^/\s]+\/[^/\s]+$/;
 const ALWAYS_CHECK_SUBCMDS = new Set(['kit-fetch', 'accept', 'merge', 'kit-check']);
-const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+
+let cachedLocalGitEnvVars: readonly string[] | null = null;
+
+function getCleanGitEnv(): NodeJS.ProcessEnv {
+  if (cachedLocalGitEnvVars === null) {
+    const res = spawnSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS });
+    cachedLocalGitEnvVars = res.status === 0 ? (res.stdout ?? '').split(/\r?\n/).filter(Boolean) : [];
+  }
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+  for (const name of cachedLocalGitEnvVars) {
+    delete env[name];
+  }
+  return env;
+}
 
 interface ShimConfig {
   mainRoot: string;
@@ -48,7 +61,7 @@ function failShim(message: string): null {
 }
 
 function runGit(cwd: string, args: readonly string[]): { status: number | null; stdout: string; stderr: string } {
-  const res = spawnSync('git', [...args], { cwd, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env: GIT_ENV });
+  const res = spawnSync('git', [...args], { cwd, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env: getCleanGitEnv() });
   return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
 }
 
